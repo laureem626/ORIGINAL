@@ -65,6 +65,13 @@ organisation: Organisation | null;
 })
 isSuperAdmin: boolean;
 
+@Column({
+  type: 'varchar',
+  nullable: true,
+  select: false,
+})
+refreshToken: string | null;
+
   @Column({ default: true })
   isActive: boolean;
 

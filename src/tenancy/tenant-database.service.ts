@@ -7,16 +7,31 @@ import {
 import { DataSource } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
 
-import { Equipment } from '../equipment/entities/equipment.entity';
+import { Organisation } from '../organisation/entities/organisation.entity';
+import { Batch } from '../inventory/entities/batch.entity';
+import { Grn } from '../inventory/entities/grn/grn.entity';
+import { GrnItem } from '../inventory/entities/grn/grn-item.entity';
+import { ItemCategory } from '../inventory/entities/item-category.entity';
 import { Item } from '../inventory/entities/item.entity';
-import { Category } from '../inventory/entities/category.entity';
+import { ItemVariant } from '../inventory/entities/item-variant.entity';
+import { Store } from '../inventory/entities/stores/store.entity';
+import { StoreItemVariant } from '../inventory/entities/stores/store-item-variant';
+import { StoreLedger } from '../inventory/entities/stores/store-ledger.entity';
+import { Transfer } from '../inventory/entities/transfer/transfer.entity';
+import { TransferItem } from '../inventory/entities/transfer/transfer-item.entity';
+import { User } from '../users/entities/users.entity';
+import { Equipment } from '../Equipments/entities/equipment.entity';
 
 @Injectable()
 export class TenantDatabaseService implements OnModuleDestroy {
   // Store initialized tenant connections for reuse.
   private readonly tenantDataSources = new Map<string, DataSource>();
 
-  constructor(private readonly configService: ConfigService) {}
+  constructor(
+    private readonly configService: ConfigService,
+
+      private readonly publicDataSource: DataSource,
+  ) {}
 
   /**
    * Creates and initializes a tenant schema using TypeORM entities.
@@ -69,19 +84,101 @@ export class TenantDatabaseService implements OnModuleDestroy {
     try {
       await tenantDataSource.initialize();
 
+        await tenantDataSource.synchronize();
+
       // Cache the DataSource so subsequent requests reuse it.
       this.tenantDataSources.set(schemaName, tenantDataSource);
 
       return tenantDataSource;
     } catch (error) {
-      if (tenantDataSource.isInitialized) {
-        await tenantDataSource.destroy();
-      }
+  console.error('Tenant connection error:', error);
 
-      throw new InternalServerErrorException(
-        'Could not establish tenant database connection',
-      );
+  if (tenantDataSource.isInitialized) {
+    await tenantDataSource.destroy();
+  }
+
+  throw new InternalServerErrorException(
+    'Could not establish tenant database connection',
+  );
+}
+  }
+
+   async synchronizeAllTenantSchemas() {
+    // Get all registered organisations from the public schema.
+    const organisations = await this.publicDataSource
+      .getRepository(Organisation)
+      .find({
+        select: {
+          id: true,
+          schemaName: true,
+        },
+        order: {
+          id: 'ASC',
+        },
+      });
+
+    const results: {
+      schemaName: string;
+      status: string;
+      message: string;
+    }[] = [];
+
+    for (const organisation of organisations) {
+      const schemaName = organisation.schemaName;
+
+      try {
+        this.validateSchemaName(schemaName);
+
+        // Ensure the schema exists.
+        await this.publicDataSource.query(
+          `CREATE SCHEMA IF NOT EXISTS "${schemaName}"`,
+        );
+
+        // Reuse an existing connection if available.
+        let tenantDataSource = this.tenantDataSources.get(schemaName);
+
+        if (!tenantDataSource?.isInitialized) {
+          tenantDataSource = this.createTenantDataSource(schemaName);
+
+          await tenantDataSource.initialize();
+
+          this.tenantDataSources.set(schemaName, tenantDataSource);
+        }
+
+        // Synchronize the entities with this tenant schema.
+        await tenantDataSource.synchronize();
+
+        results.push({
+          schemaName,
+          status: 'success',
+          message: 'Schema synchronized successfully',
+        });
+      } catch (error) {
+        console.error(`Synchronization failed for ${schemaName}:`, error);
+
+        results.push({
+          schemaName,
+          status: 'failed',
+          message: 'Schema synchronization failed',
+        });
+      }
     }
+
+    const successful = results.filter(
+      (result) => result.status === 'success',
+    ).length;
+
+    const failed = results.filter(
+      (result) => result.status === 'failed',
+    ).length;
+
+    return {
+      message: 'Tenant schema synchronization completed',
+      totalOrganisations: organisations.length,
+      successful,
+      failed,
+      results,
+    };
   }
 
   /**
@@ -99,10 +196,25 @@ export class TenantDatabaseService implements OnModuleDestroy {
       // TypeORM will map the tenant entities to this schema.
       schema: schemaName,
 
-      entities: [Category, Item, Equipment],
+      entities: [
+        ItemCategory,
+        Item,
+        ItemVariant,
+        Batch,
+        Store,
+        StoreItemVariant,
+        StoreLedger,
+        Grn,
+        GrnItem,
+        Transfer,
+        TransferItem,
+        Equipment,
+        User,
+        Organisation
+      ],
 
       // Use synchronization for local development only.
-      synchronize: false,
+      synchronize: true,
 
       // Keep connection pools relatively small per tenant.
       extra: {

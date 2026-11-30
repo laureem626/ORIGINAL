@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
@@ -44,6 +45,7 @@ export class UsersService {
     });
 
     if (existing) {
+
       throw new ConflictException(
         'A user with this email or mobile number already exists',
       );
@@ -63,23 +65,51 @@ export class UsersService {
     return this.sanitizeUser(saved);
   }
 
-  async findAll(tenant: any): Promise<SafeUser[]> {
-  if (tenant.isSuperAdmin) {
-    return this.usersRepository.find({
-      order: { id: 'ASC' },
+  async findAll(authenticatedUser: AuthenticatedUser) {
+
+  // SuperAdmin can retrieve all users
+  if (authenticatedUser.isSuperAdmin) {
+    const users = await this.usersRepository.find({
+      relations: {
+        organisation: true,
+      },
+      order: {
+        createdAt: 'DESC',
+      },
     });
+
+    return {
+      message: 'Users retrieved successfully',
+      total: users.length,
+      data: users,
+    };
   }
 
-  if (!tenant.organisationId) {
-    throw new ForbiddenException(
-      'An organisation is required to list users',
+  // Normal users must have an organisation ID
+  if (authenticatedUser.organisationId === null) {
+    throw new UnauthorizedException(
+      'User is not assigned to an organisation',
     );
   }
 
-  return this.usersRepository.find({
-    where: { organisationId: tenant.organisationId },
-    order: { id: 'ASC' },
+  // Retrieve users belonging to the authenticated user's organisation
+  const users = await this.usersRepository.find({
+    where: {
+      organisationId: authenticatedUser.organisationId,
+    },
+    relations: {
+      organisation: true,
+    },
+    order: {
+      createdAt: 'DESC',
+    },
   });
+
+  return {
+    message: 'Users retrieved successfully',
+    total: users.length,
+    data: users,
+  };
 }
 
 

@@ -8,14 +8,15 @@ import { OrganisationModule } from './organisation/organisation.module';
 import { AuthModule } from './auth/auth.module';
 import { TenancyModule } from './tenancy/tenancy.module';
 import { InventoryModule } from './inventory/inventory.module';
-import { EquipmentModule } from './equipment/equipment.module';
 import { UsersModule } from './users/users.module';
 import { User } from './users/entities/users.entity';
+import { EquipmentModule } from './Equipments/equipment.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
+      envFilePath: ['.env', 'src/.env'],
     }),
 
     // Main DataSource manages only public entities.

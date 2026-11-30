@@ -19,36 +19,46 @@ import { CreateUserDto } from '../dto/create-user.dto';
 import { UpdateUserDto } from '../dto/update-user.dto';
 import { TenancyGuard } from '../../tenancy/tenancy.guard';
 import { JwtAuthGuard } from '../../auth/guard/jwt-auth.guards';
-import { ApiBearerAuth } from '@nestjs/swagger';
+import { ApiBearerAuth,ApiOperation } from '@nestjs/swagger';
 import { AuthenticatedUser } from '../../common/interfaces/user.interface';
 
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard,TenancyGuard)
 @Controller('users')
 export class UsersController {
   constructor(private readonly usersService: UsersService) { }
 
   @Post()
-  create(
-    @Body() createUserDto: CreateUserDto,
-    @Req() request: any,
-  ) {
-    return this.usersService.create(
-      createUserDto,
-      request.tenant,
-    );
-  }
+@ApiOperation({ summary: 'Create a new user' })
+async create(
+  @Body() dto: CreateUserDto,
+  @Req() request: any,
+) {
+  return this.usersService.create(
+    dto,
+    request.user,
+  );
+}
 
-  @Get()
-  findAll(@Req() request: any) {
-    return this.usersService.findAll(request.tenant);
-  }
+@Get()
+@UseGuards(JwtAuthGuard)
+@ApiBearerAuth('access-token')
+@ApiOperation({ summary: 'Get all users' })
+async findAll(@Req() request: any) {
+  return this.usersService.findAll(request.user);
+}
 
 
-  @Get('uuid/:uuid')
-  findByUuid(@Param('uuid', ParseUUIDPipe) uuid: string) {
-    return this.usersService.findByUuid(uuid);
-  }
+@Get(':uuid')
+@ApiBearerAuth('access-token')
+async findByUuid(
+  @Param('uuid') uuid: string,
+  @Req() request: any,
+) {
+  return this.usersService.findByUuid(
+    request.tenant.userRepository,
+  );
+}
 
   @Patch(':id')
   update(
