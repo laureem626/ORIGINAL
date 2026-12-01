@@ -15,7 +15,7 @@ import { JwtAuthGuard } from '../auth/guard/jwt-auth.guards';
 import { TenantDatabaseService } from './tenant-database.service';
 
 
-@ApiTags('Patch tenant')
+@ApiTags('Tenant schema management')
 @ApiBearerAuth('access-token')
 @Controller('patch-tenant')
 @UseGuards(JwtAuthGuard)

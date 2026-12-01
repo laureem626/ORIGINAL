@@ -3,17 +3,9 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
-  InternalServerErrorException,
 } from '@nestjs/common';
 
-import {
-  DataSource,
-  EntityTarget,
-  ObjectLiteral,
-  Repository,
-  Brackets,
-} from 'typeorm';
-
+import { Repository, Brackets } from 'typeorm';
 import { isUUID } from 'class-validator';
 
 import { Store } from '../entities/stores/store.entity';
@@ -21,10 +13,7 @@ import { StoreLedger } from '../entities/stores/store-ledger.entity';
 import { StoreItemVariant } from '../entities/stores/store-item-variant';
 
 import { ItemVariant } from '../entities/item-variant.entity';
-import { Item } from '../entities/item.entity';
 import { User } from '../../users/entities/users.entity';
-
-
 
 import { SearchParams } from '../../common/utils/search-params.util';
 import { CreateStoreDto } from '../dto/stores/ create-store.dto';
@@ -34,41 +23,27 @@ import { UpdateStoreDto } from '../dto/stores/ update-store.dto';
 export class StoresService {
 
   // =========================================================
-  // TENANT REPOSITORIES
-  // =========================================================
-
-  private getRepository<T extends ObjectLiteral>(
-    tenantDataSource: DataSource,
-    entity: EntityTarget<T>,
-  ): Repository<T> {
-    if (!tenantDataSource || !tenantDataSource.isInitialized) {
-      throw new InternalServerErrorException(
-        'Tenant database connection is not initialized',
-      );
-    }
-
-    return tenantDataSource.getRepository(entity);
-  }
-
-
-  // =========================================================
   // CREATE STORE
   // =========================================================
 
   async create(
     createStoreDto: CreateStoreDto,
-    tenantDataSource: DataSource,
+    storeRepository: Repository<Store>,
     userId?: number,
   ): Promise<{ message: string }> {
 
-    return tenantDataSource.transaction(async (manager) => {
+    return storeRepository.manager.transaction(async (manager) => {
 
-      const storeRepository = manager.getRepository(Store);
+      const storeRepo = manager.getRepository(Store);
+
       const storeItemVariantRepository =
         manager.getRepository(StoreItemVariant);
+
       const itemVariantRepository =
         manager.getRepository(ItemVariant);
-      const userRepository = manager.getRepository(User);
+
+      const userRepository =
+        manager.getRepository(User);
 
       const {
         name,
@@ -80,7 +55,7 @@ export class StoresService {
       } = createStoreDto;
 
       // 1. Check duplicate store name
-      const existingStore = await storeRepository.findOne({
+      const existingStore = await storeRepo.findOne({
         where: { name },
       });
 
@@ -106,7 +81,7 @@ export class StoresService {
       }
 
       // 3. Create store
-      const store = storeRepository.create({
+      const store = storeRepo.create({
         name,
         region,
         district,
@@ -116,9 +91,9 @@ export class StoresService {
         createdBy: user ?? undefined,
       });
 
-      const savedStore = await storeRepository.save(store);
+      const savedStore = await storeRepo.save(store);
 
-      // 4. Get all item variants from this tenant
+      // 4. Get all item variants
       const itemVariants = await itemVariantRepository.find({
         relations: {
           item: true,
@@ -157,11 +132,8 @@ export class StoresService {
 
   async findAll(
     searchParams: SearchParams,
-    tenantDataSource: DataSource,
+    storeRepository: Repository<Store>,
   ) {
-
-    const storeRepository =
-      this.getRepository(tenantDataSource, Store);
 
     const {
       searchTerm,
@@ -173,6 +145,7 @@ export class StoresService {
       .createQueryBuilder('store')
       .orderBy('store.createdAt', 'DESC');
 
+    // Search
     if (searchTerm) {
       query.where(
         new Brackets((qb) => {
@@ -198,6 +171,7 @@ export class StoresService {
       );
     }
 
+    // Pagination
     const safePage = Math.max(1, Number(page) || 1);
     const safePageSize = Math.max(1, Number(pageSize) || 10);
 
@@ -223,11 +197,8 @@ export class StoresService {
 
   async findAllItems(
     searchParams: SearchParams,
-    tenantDataSource: DataSource,
+    storeItemVariantsRepository: Repository<StoreItemVariant>,
   ) {
-
-    const storeItemVariantsRepository =
-      this.getRepository(tenantDataSource, StoreItemVariant);
 
     const {
       searchTerm,
@@ -246,6 +217,7 @@ export class StoresService {
       .leftJoinAndSelect('storeItemVariant.batch', 'batch')
       .orderBy('storeItemVariant.createdAt', 'DESC');
 
+    // Search
     if (searchTerm) {
       query.where(
         new Brackets((qb) => {
@@ -274,6 +246,7 @@ export class StoresService {
       );
     }
 
+    // Pagination
     const safePage = Math.max(1, Number(page) || 1);
     const safePageSize = Math.max(1, Number(pageSize) || 10);
 
@@ -299,11 +272,8 @@ export class StoresService {
 
   async findAllLedgers(
     searchParams: SearchParams,
-    tenantDataSource: DataSource,
+    storeLedgerRepository: Repository<StoreLedger>,
   ) {
-
-    const storeLedgersRepository =
-      this.getRepository(tenantDataSource, StoreLedger);
 
     const {
       searchTerm,
@@ -311,12 +281,13 @@ export class StoresService {
       pageSize = 10,
     } = searchParams;
 
-    const query = storeLedgersRepository
+    const query = storeLedgerRepository
       .createQueryBuilder('storeLedger')
       .leftJoinAndSelect('storeLedger.store', 'store')
       .leftJoinAndSelect('storeLedger.item', 'item')
       .orderBy('storeLedger.createdAt', 'DESC');
 
+    // Search
     if (searchTerm) {
       query.where(
         new Brackets((qb) => {
@@ -351,6 +322,7 @@ export class StoresService {
       );
     }
 
+    // Pagination
     const safePage = Math.max(1, Number(page) || 1);
     const safePageSize = Math.max(1, Number(pageSize) || 10);
 
@@ -376,7 +348,7 @@ export class StoresService {
 
   async findOne(
     uuid: string,
-    tenantDataSource: DataSource,
+    storeRepository: Repository<Store>,
   ) {
 
     if (!isUUID(uuid)) {
@@ -384,9 +356,6 @@ export class StoresService {
         'Invalid UUID format.',
       );
     }
-
-    const storeRepository =
-      this.getRepository(tenantDataSource, Store);
 
     const store = await storeRepository.findOne({
       where: { uuid },
@@ -419,7 +388,7 @@ export class StoresService {
   async update(
     uuid: string,
     updateStoreDto: UpdateStoreDto,
-    tenantDataSource: DataSource,
+    storeRepository: Repository<Store>,
     userId?: number,
   ): Promise<{ message: string }> {
 
@@ -429,13 +398,13 @@ export class StoresService {
       );
     }
 
-    return tenantDataSource.transaction(async (manager) => {
+    return storeRepository.manager.transaction(async (manager) => {
 
-      const storeRepository = manager.getRepository(Store);
+      const storeRepo = manager.getRepository(Store);
       const userRepository = manager.getRepository(User);
 
-      // 1. Find store in current tenant schema
-      const store = await storeRepository.findOne({
+      // 1. Find store
+      const store = await storeRepo.findOne({
         where: { uuid },
       });
 
@@ -450,7 +419,7 @@ export class StoresService {
         updateStoreDto.name &&
         updateStoreDto.name !== store.name
       ) {
-        const existingStore = await storeRepository.findOne({
+        const existingStore = await storeRepo.findOne({
           where: {
             name: updateStoreDto.name,
           },
@@ -485,7 +454,7 @@ export class StoresService {
         store.updatedBy = user;
       }
 
-      await storeRepository.save(store);
+      await storeRepo.save(store);
 
       return {
         message: 'Store updated successfully',
@@ -500,7 +469,7 @@ export class StoresService {
 
   async toggleStoreStatus(
     uuid: string,
-    tenantDataSource: DataSource,
+    storeRepository: Repository<Store>,
   ): Promise<{ message: string }> {
 
     if (!isUUID(uuid)) {
@@ -508,9 +477,6 @@ export class StoresService {
         'Invalid UUID format.',
       );
     }
-
-    const storeRepository =
-      this.getRepository(tenantDataSource, Store);
 
     const store = await storeRepository.findOne({
       where: { uuid },

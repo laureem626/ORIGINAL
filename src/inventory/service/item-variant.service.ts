@@ -6,7 +6,10 @@ import {
   InternalServerErrorException,
 } from '@nestjs/common';
 
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import {
+  EntityManager,
+  Repository,
+} from 'typeorm';
 
 import { ItemVariant } from '../entities/item-variant.entity';
 import { Item } from '../entities/item.entity';
@@ -16,37 +19,6 @@ import { UpdateItemVariantDto } from '../dto/item-variant/update-item.variant.dt
 
 @Injectable()
 export class ItemVariantService {
-
-  // =========================================================
-  // GET TENANT REPOSITORIES
-  // =========================================================
-
-  private getItemVariantRepository(
-    tenantDataSource: DataSource,
-  ): Repository<ItemVariant> {
-
-    if (!tenantDataSource || !tenantDataSource.isInitialized) {
-      throw new InternalServerErrorException(
-        'Tenant database connection is not initialized',
-      );
-    }
-
-    return tenantDataSource.getRepository(ItemVariant);
-  }
-
-  private getItemRepository(
-    tenantDataSource: DataSource,
-  ): Repository<Item> {
-
-    if (!tenantDataSource || !tenantDataSource.isInitialized) {
-      throw new InternalServerErrorException(
-        'Tenant database connection is not initialized',
-      );
-    }
-
-    return tenantDataSource.getRepository(Item);
-  }
-
 
   // =========================================================
   // GENERATE ITEM VARIANT NUMBER
@@ -76,20 +48,19 @@ export class ItemVariantService {
 
   async create(
     createItemVariantDto: CreateItemVariantDto,
-    tenantDataSource: DataSource,
+    itemVariantRepository: Repository<ItemVariant>,
+    itemRepository: Repository<Item>,
   ) {
+
     try {
 
       console.log('Creating item variant:', createItemVariantDto);
 
-      const itemRepository =
-        this.getItemRepository(tenantDataSource);
-
-      const itemVariantRepository =
-        this.getItemVariantRepository(tenantDataSource);
-
-      const result = await tenantDataSource.transaction(
+      const result = await itemVariantRepository.manager.transaction(
         async (manager) => {
+
+          const itemRepo = manager.getRepository(Item);
+          const variantRepo = manager.getRepository(ItemVariant);
 
           // Lock variant number generation
           await manager.query(
@@ -97,8 +68,8 @@ export class ItemVariantService {
             [123456789],
           );
 
-          // Check whether item exists in this tenant
-          const item = await manager.findOne(Item, {
+          // Check whether item exists
+          const item = await itemRepo.findOne({
             where: {
               id: createItemVariantDto.itemId,
             },
@@ -110,16 +81,13 @@ export class ItemVariantService {
             );
           }
 
-          // Check duplicate variant name under the same item
-          const existingVariant = await manager.findOne(
-            ItemVariant,
-            {
-              where: {
-                name: createItemVariantDto.name,
-                itemId: createItemVariantDto.itemId,
-              },
+          // Check duplicate variant name
+          const existingVariant = await variantRepo.findOne({
+            where: {
+              name: createItemVariantDto.name,
+              itemId: createItemVariantDto.itemId,
             },
-          );
+          });
 
           if (existingVariant) {
             throw new ConflictException(
@@ -132,22 +100,15 @@ export class ItemVariantService {
             await this.generateVariantNumber(manager);
 
           // Create item variant
-          const variant = manager.create(ItemVariant, {
+          const variant = variantRepo.create({
             ...createItemVariantDto,
             number: variantNumber,
           });
 
-          // Save variant inside tenant schema
-          const savedVariant = await manager.save(
-            ItemVariant,
-            variant,
-          );
-
-          return savedVariant;
+          // Save variant
+          return await variantRepo.save(variant);
         },
       );
-
-      console.log('Item variant created successfully:', result);
 
       return {
         statusCode: 201,
@@ -158,16 +119,10 @@ export class ItemVariantService {
     } catch (error) {
 
       console.error('========== CREATE ITEM VARIANT ERROR ==========');
-      console.error('Error:', error);
+      console.error(error);
 
-      // Preserve HTTP exceptions
       if (error instanceof HttpException) {
         throw error;
-      }
-
-      if (error instanceof Error) {
-        console.error('Message:', error.message);
-        console.error('Stack:', error.stack);
       }
 
       throw new InternalServerErrorException(
@@ -182,11 +137,8 @@ export class ItemVariantService {
   // =========================================================
 
   async findAll(
-    tenantDataSource: DataSource,
+    itemVariantRepository: Repository<ItemVariant>,
   ) {
-
-    const itemVariantRepository =
-      this.getItemVariantRepository(tenantDataSource);
 
     const variants = await itemVariantRepository.find({
       relations: {
@@ -211,16 +163,11 @@ export class ItemVariantService {
 
   async findByItem(
     itemId: number,
-    tenantDataSource: DataSource,
+    itemRepository: Repository<Item>,
+    itemVariantRepository: Repository<ItemVariant>,
   ) {
 
-    const itemRepository =
-      this.getItemRepository(tenantDataSource);
-
-    const itemVariantRepository =
-      this.getItemVariantRepository(tenantDataSource);
-
-    // Check item inside the tenant schema
+    // Check item
     const item = await itemRepository.findOne({
       where: {
         id: itemId,
@@ -233,7 +180,7 @@ export class ItemVariantService {
       );
     }
 
-    // Retrieve variants belonging to this item
+    // Retrieve variants
     const variants = await itemVariantRepository.find({
       where: {
         itemId,
@@ -260,11 +207,8 @@ export class ItemVariantService {
 
   async findOne(
     id: number,
-    tenantDataSource: DataSource,
+    itemVariantRepository: Repository<ItemVariant>,
   ) {
-
-    const itemVariantRepository =
-      this.getItemVariantRepository(tenantDataSource);
 
     const variant = await itemVariantRepository.findOne({
       where: {
@@ -296,16 +240,11 @@ export class ItemVariantService {
   async update(
     id: number,
     updateItemVariantDto: UpdateItemVariantDto,
-    tenantDataSource: DataSource,
+    itemVariantRepository: Repository<ItemVariant>,
+    itemRepository: Repository<Item>,
   ) {
 
-    const itemVariantRepository =
-      this.getItemVariantRepository(tenantDataSource);
-
-    const itemRepository =
-      this.getItemRepository(tenantDataSource);
-
-    // Find variant inside tenant schema
+    // Find variant
     const variant = await itemVariantRepository.findOne({
       where: {
         id,
@@ -325,10 +264,7 @@ export class ItemVariantService {
       updateItemVariantDto.itemId ?? variant.itemId;
 
 
-    // =========================================================
-    // VALIDATE ITEM IF ITEM ID CHANGES
-    // =========================================================
-
+    // Validate item if item ID changes
     if (updateItemVariantDto.itemId !== undefined) {
 
       const item = await itemRepository.findOne({
@@ -345,10 +281,7 @@ export class ItemVariantService {
     }
 
 
-    // =========================================================
-    // CHECK DUPLICATE VARIANT NAME
-    // =========================================================
-
+    // Check duplicate variant name
     const existingVariant =
       await itemVariantRepository.findOne({
         where: {
@@ -367,10 +300,7 @@ export class ItemVariantService {
     }
 
 
-    // =========================================================
-    // UPDATE VARIANT
-    // =========================================================
-
+    // Update variant
     Object.assign(variant, updateItemVariantDto);
 
     const updatedVariant =

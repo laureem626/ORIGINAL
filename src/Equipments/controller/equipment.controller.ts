@@ -38,7 +38,6 @@ export class EquipmentController {
 
   // CREATE EQUIPMENT
   @Post()
-  @ApiOperation({ summary: 'Create new equipment' })
   async create(
     @Body() dto: CreateEquipmentDto,
     @Req() request: any,

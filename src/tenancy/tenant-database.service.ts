@@ -43,26 +43,55 @@ export class TenantDatabaseService implements OnModuleDestroy {
   const tenantDataSource = this.createTenantDataSource(schemaName);
 
   try {
+    console.log('====================================');
+    console.log('INITIALIZING TENANT SCHEMA');
+    console.log('Schema name:', schemaName);
+    console.log('Database:', tenantDataSource.options.database);
+    console.log('====================================');
+
+    // 1. Initialize database connection
     await tenantDataSource.initialize();
 
-    // Create the PostgreSQL schema first.
+    console.log('Database connection initialized successfully');
+
+    // 2. Create PostgreSQL schema
     await tenantDataSource.query(
       `CREATE SCHEMA IF NOT EXISTS "${schemaName}"`,
     );
 
-    // Create the tenant tables from the entities.
+    console.log(`Schema ${schemaName} created successfully`);
+
+    // 3. Create tables from registered entities
     await tenantDataSource.synchronize();
 
-    // Cache the initialized connection.
+    console.log('Tenant tables synchronized successfully');
+
+    // 4. Cache initialized connection
     this.tenantDataSources.set(schemaName, tenantDataSource);
+
+    console.log(`Tenant ${schemaName} initialized successfully`);
+
   } catch (error) {
+
+    console.error('====================================');
+    console.error('TENANT INITIALIZATION FAILED');
+    console.error('Schema:', schemaName);
+    console.error('Error:', error);
+    console.error('Message:', error instanceof Error ? error.message : error);
+    console.error(
+      'Stack:',
+      error instanceof Error ? error.stack : 'No stack available',
+    );
+    console.error('====================================');
+
     if (tenantDataSource.isInitialized) {
       await tenantDataSource.destroy();
     }
 
-    throw new InternalServerErrorException(
-      'Failed to initialize organisation database',
-    );
+    throw new InternalServerErrorException({
+      message: 'Failed to initialize organisation database',
+      details: error instanceof Error ? error.message : String(error),
+    });
   }
 }
 
@@ -214,11 +243,12 @@ export class TenantDatabaseService implements OnModuleDestroy {
       ],
 
       // Use synchronization for local development only.
-      synchronize: true,
+      synchronize: false,
 
       // Keep connection pools relatively small per tenant.
       extra: {
         max: 5,
+          options: `-c search_path=${schemaName},public`,
       },
     });
   }

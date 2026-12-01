@@ -130,27 +130,5 @@ export class EquipmentService {
     };
   }
 
-  // DELETE EQUIPMENT USING UUID
-  async remove(
-    equipmentRepository: Repository<Equipment>,
-    uuid: string,
-  ) {
-    const equipment = await equipmentRepository.findOne({
-      where: {
-        uuid,
-      },
-    });
-
-    if (!equipment) {
-      throw new NotFoundException(
-        `Equipment with UUID ${uuid} not found`,
-      );
-    }
-
-    await equipmentRepository.remove(equipment);
-
-    return {
-      message: 'Equipment deleted successfully',
-    };
-  }
+  
 }

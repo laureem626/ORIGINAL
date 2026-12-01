@@ -1,159 +1,110 @@
 import {
+  Body,
   Controller,
   Get,
+  Param,
   Post,
   Patch,
-  Body,
-  Param,
-  ParseUUIDPipe,
-  ParseIntPipe,
-  UseGuards,
+  Delete,
   Req,
+  UseGuards,
 } from '@nestjs/common';
 
 import {
-  ApiTags,
-  ApiOperation,
-  ApiResponse,
   ApiBearerAuth,
-  ApiExcludeController,
+  ApiOperation,
+  ApiParam,
+  ApiTags,
 } from '@nestjs/swagger';
 
-import { Request } from 'express';
-import { DataSource } from 'typeorm';
 
 
+import { Batch } from '../entities/batch.entity';
+import { TenancyGuard } from '../../tenancy/tenancy.guard';
+import { JwtAuthGuard } from '../../auth/guard/jwt-auth.guards';
+import { BatchService } from '../service/batch.service';
 import { CreateBatchDto } from '../dto/batch/create-batch.dto';
 import { UpdateBatchDto } from '../dto/batch/update-batch.dto';
 
-import { JwtAuthGuard } from '../../auth/guard/jwt-auth.guards';
-import { TenancyGuard } from '../../tenancy/tenancy.guard';
-import { BatchService } from '../service/batch.service';
-
-// Extend Express Request to include tenant DataSource
-interface TenantRequest extends Request {
-  tenantDataSource: DataSource;
-}
-
-@ApiBearerAuth('access-token')
 @ApiTags('Batches')
-@UseGuards(JwtAuthGuard, TenancyGuard)
+@ApiBearerAuth('access-token')
 @Controller('batches')
+@UseGuards(JwtAuthGuard, TenancyGuard)
 export class BatchController {
   constructor(
-    private readonly batchService: BatchService,
+    private readonly batchesService: BatchService,
   ) {}
 
   // CREATE BATCH
   @Post()
-  @ApiOperation({ summary: 'Create a new batch' })
-  @ApiResponse({
-    status: 201,
-    description: 'Batch created successfully',
-  })
-  @ApiResponse({
-    status: 404,
-    description: 'Item variant not found',
-  })
-  @ApiResponse({
-    status: 400,
-    description: 'Invalid batch dates',
-  })
-  create(
-    @Body() createBatchDto: CreateBatchDto,
-    @Req() req: TenantRequest,
+  @ApiOperation({ summary: 'Create a batch' })
+  async create(
+    @Body() dto: CreateBatchDto,
+    @Req() request: any,
   ) {
-    return this.batchService.create(
-      createBatchDto,
-      req.tenantDataSource,
+    const batchRepository =
+      request.tenant.dataSource.getRepository(Batch);
+
+    return this.batchesService.create(
+      batchRepository,
+      dto,
     );
   }
-
 
   // GET ALL BATCHES
   @Get()
   @ApiOperation({ summary: 'Get all batches' })
-  @ApiResponse({
-    status: 200,
-    description: 'Batches retrieved successfully',
-  })
-  findAll(@Req() req: TenantRequest) {
-    return this.batchService.findAll(
-      req.tenantDataSource,
+  async findAll(@Req() request: any) {
+    const batchRepository =
+      request.tenant.dataSource.getRepository(Batch);
+
+    return this.batchesService.findAll(
+      batchRepository,
     );
   }
 
-
-  // GET BATCHES BY ITEM VARIANT
-  @Get('item-variant/:itemVariantId')
-  @ApiOperation({
-    summary: 'Get batches belonging to a particular item variant',
-  })
-  @ApiResponse({
-    status: 200,
-    description: 'Batches retrieved successfully',
-  })
-  @ApiResponse({
-    status: 404,
-    description: 'Item variant not found',
-  })
-  findByItemVariant(
-    @Param('itemVariantId', ParseIntPipe) itemVariantId: number,
-    @Req() req: TenantRequest,
-  ) {
-    return this.batchService.findByItemVariant(
-      itemVariantId,
-      req.tenantDataSource,
-    );
-  }
-
-
-  // GET BATCH BY UUID
+  // GET ONE BATCH USING UUID
   @Get(':uuid')
   @ApiOperation({ summary: 'Get batch by UUID' })
-  @ApiResponse({
-    status: 200,
-    description: 'Batch retrieved successfully',
+  @ApiParam({
+    name: 'uuid',
+    description: 'Batch UUID',
+    example: '550e8400-e29b-41d4-a716-446655440000',
   })
-  @ApiResponse({
-    status: 404,
-    description: 'Batch not found',
-  })
-  findOne(
-    @Param('uuid', ParseUUIDPipe) uuid: string,
-    @Req() req: TenantRequest,
+  async findOne(
+    @Param('uuid') uuid: string,
+    @Req() request: any,
   ) {
-    return this.batchService.findOne(
+    const batchRepository =
+      request.tenant.dataSource.getRepository(Batch);
+
+    return this.batchesService.findOne(
+      batchRepository,
       uuid,
-      req.tenantDataSource,
     );
   }
 
-
-  // UPDATE BATCH
+  // UPDATE BATCH USING UUID
   @Patch(':uuid')
   @ApiOperation({ summary: 'Update batch by UUID' })
-  @ApiResponse({
-    status: 200,
-    description: 'Batch updated successfully',
+  @ApiParam({
+    name: 'uuid',
+    description: 'Batch UUID',
+    example: '550e8400-e29b-41d4-a716-446655440000',
   })
-  @ApiResponse({
-    status: 404,
-    description: 'Batch not found',
-  })
-  @ApiResponse({
-    status: 400,
-    description: 'Invalid batch dates',
-  })
-  update(
-    @Param('uuid', ParseUUIDPipe) uuid: string,
-    @Body() updateBatchDto: UpdateBatchDto,
-    @Req() req: TenantRequest,
+  async update(
+    @Param('uuid') uuid: string,
+    @Body() dto: UpdateBatchDto,
+    @Req() request: any,
   ) {
-    return this.batchService.update(
+    const batchRepository =
+      request.tenant.dataSource.getRepository(Batch);
+
+    return this.batchesService.update(
+      batchRepository,
       uuid,
-      updateBatchDto,
-      req.tenantDataSource,
+      dto,
     );
   }
-}
+
+  }

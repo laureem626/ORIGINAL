@@ -122,7 +122,7 @@ export class RegisterOrganisationDto {
     type: RegisterAdminDto,
     example: {
       firstName: 'Laureen',
-      lastName: 'S',
+      lastName: 'Steven',
       email: 'laureen@gmail.com',
       mobile: '+255748031817',
       password: '123456',

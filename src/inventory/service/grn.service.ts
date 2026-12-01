@@ -3,10 +3,9 @@ import {
   BadRequestException,
   NotFoundException,
   ConflictException,
-  InternalServerErrorException,
 } from '@nestjs/common';
 
-import { DataSource, EntityManager } from 'typeorm';
+import { Repository, EntityManager } from 'typeorm';
 import { isUUID } from 'class-validator';
 
 import { Grn, GrnStatus } from '../entities/grn/grn.entity';
@@ -29,31 +28,11 @@ import { CreateGrnDto } from '../dto/create-grn.dto';
 @Injectable()
 export class GrnService {
 
-  // =========================================================
-  // CHECK TENANT DATASOURCE
-  // =========================================================
-
-  private validateTenantDataSource(
-    tenantDataSource: DataSource,
-  ): void {
-    if (!tenantDataSource || !tenantDataSource.isInitialized) {
-      throw new InternalServerErrorException(
-        'Tenant database connection is not initialized',
-      );
-    }
-  }
-
-
-  // =========================================================
   // GENERATE GRN NUMBER
-  // =========================================================
-
   private async generateGrnNumber(
     manager: EntityManager,
   ): Promise<string> {
 
-    // Prevent two simultaneous requests from generating
-    // the same GRN number within this tenant schema.
     await manager.query(
       'SELECT pg_advisory_xact_lock($1)',
       [123456791],
@@ -79,17 +58,12 @@ export class GrnService {
   }
 
 
-  // =========================================================
   // CREATE GRN
-  // =========================================================
-
   async create(
     createGrnDto: CreateGrnDto,
-    tenantDataSource: DataSource,
+    grnRepository: Repository<Grn>,
     userId: number,
   ): Promise<{ message: string; grn: Grn }> {
-
-    this.validateTenantDataSource(tenantDataSource);
 
     const {
       date,
@@ -107,21 +81,18 @@ export class GrnService {
       grnItems,
     } = createGrnDto;
 
-    // A GRN must contain at least one item.
     if (!grnItems || grnItems.length === 0) {
       throw new BadRequestException(
         'GRN must contain at least one item',
       );
     }
 
-    // A store is required because this operation updates stock.
     if (!storeId) {
       throw new BadRequestException(
         'Store is required to create a GRN and update inventory',
       );
     }
 
-    // Prevent duplicate batch entries.
     const batchIds = grnItems.map((item) => item.batchId);
 
     if (new Set(batchIds).size !== batchIds.length) {
@@ -130,7 +101,6 @@ export class GrnService {
       );
     }
 
-    // Validate quantities and values before starting the transaction.
     for (const item of grnItems) {
       const quantity = Number(item.quantity);
       const value = Number(item.value);
@@ -148,8 +118,8 @@ export class GrnService {
       }
     }
 
-    // All database operations use the tenant transaction.
-    const savedGrnId = await tenantDataSource.transaction(
+    // Use the tenant GRN repository's manager for the transaction.
+    const savedGrnId = await grnRepository.manager.transaction(
       async (manager) => {
 
         const grnRepo = manager.getRepository(Grn);
@@ -162,7 +132,7 @@ export class GrnService {
           manager.getRepository(StoreItemVariant);
         const userRepo = manager.getRepository(User);
 
-        // 1. Find the logged-in user in this tenant schema.
+        // Find logged-in user.
         const user = await userRepo.findOne({
           where: { id: userId },
         });
@@ -173,7 +143,7 @@ export class GrnService {
           );
         }
 
-        // 2. Check duplicate delivery note.
+        // Check duplicate delivery note.
         const existingDeliveryNote = await grnRepo.findOne({
           where: { deliveryNote },
         });
@@ -184,7 +154,7 @@ export class GrnService {
           );
         }
 
-        // 3. Check duplicate purchase order.
+        // Check duplicate purchase order.
         const existingPo = await grnRepo.findOne({
           where: { poid },
         });
@@ -195,7 +165,7 @@ export class GrnService {
           );
         }
 
-        // 4. Validate store.
+        // Validate store.
         const store = await storeRepo.findOne({
           where: {
             id: storeId,
@@ -209,7 +179,7 @@ export class GrnService {
           );
         }
 
-        // 5. Validate item variants and batches.
+        // Validate item variants and batches.
         for (const item of grnItems) {
 
           const itemVariant = await itemVariantRepo.findOne({
@@ -238,10 +208,10 @@ export class GrnService {
           }
         }
 
-        // 6. Generate GRN number.
+        // Generate GRN number.
         const number = await this.generateGrnNumber(manager);
 
-        // 7. Create GRN.
+        // Create GRN.
         const grn = grnRepo.create({
           number,
           date,
@@ -265,7 +235,7 @@ export class GrnService {
 
         const savedGrn = await grnRepo.save(grn);
 
-        // 8. Create GRN items.
+        // Create GRN items.
         const newGrnItems = grnItems.map((item) =>
           grnItemRepo.create({
             grnId: savedGrn.id,
@@ -284,7 +254,7 @@ export class GrnService {
 
         await grnItemRepo.save(newGrnItems);
 
-        // 9. Update store stock and create ledger entries.
+        // Update store stock and create ledger entries.
         for (const item of grnItems) {
 
           const itemVariant = await itemVariantRepo.findOne({
@@ -299,8 +269,7 @@ export class GrnService {
             );
           }
 
-          // Find existing stock record for this store,
-          // item variant and batch.
+          // Find existing stock record.
           const storeItemVariant =
             await storeItemVariantRepo.findOne({
               where: {
@@ -315,14 +284,13 @@ export class GrnService {
 
           if (storeItemVariant) {
 
-            // Increase existing stock balance.
+            // Increase stock balance.
             await storeItemVariantRepo.increment(
               { id: storeItemVariant.id },
               'balance',
               Number(item.quantity),
             );
 
-            // Update the user who last modified the stock.
             await storeItemVariantRepo.update(
               { id: storeItemVariant.id },
               { updatedBy: user },
@@ -330,7 +298,7 @@ export class GrnService {
 
           } else {
 
-            // Create a new stock record.
+            // Create new stock record.
             const newStoreItemVariant =
               storeItemVariantRepo.create({
                 storeId,
@@ -347,7 +315,7 @@ export class GrnService {
             );
           }
 
-          // 10. Create store ledger entry.
+          // Create store ledger entry.
           const ledgerEntry = storeLedgerRepo.create({
             date: new Date(date),
             quantity: String(item.quantity),
@@ -375,10 +343,7 @@ export class GrnService {
       },
     );
 
-    // 11. Retrieve the complete GRN from the tenant schema.
-    const grnRepository =
-      tenantDataSource.getRepository(Grn);
-
+    // Retrieve complete GRN.
     const result = await grnRepository.findOne({
       where: {
         id: savedGrnId,
@@ -407,18 +372,10 @@ export class GrnService {
   }
 
 
-  // =========================================================
   // FIND ALL GRNs
-  // =========================================================
-
   async findAll(
-    tenantDataSource: DataSource,
+    grnRepository: Repository<Grn>,
   ): Promise<Grn[]> {
-
-    this.validateTenantDataSource(tenantDataSource);
-
-    const grnRepository =
-      tenantDataSource.getRepository(Grn);
 
     return grnRepository.find({
       relations: {
@@ -435,25 +392,15 @@ export class GrnService {
   }
 
 
-  // =========================================================
-  // FIND ONE GRN
-  // =========================================================
-
+  // FIND ONE GRN USING UUID
   async findOne(
     uuid: string,
-    tenantDataSource: DataSource,
+    grnRepository: Repository<Grn>,
   ): Promise<Grn> {
 
-    this.validateTenantDataSource(tenantDataSource);
-
     if (!isUUID(uuid)) {
-      throw new BadRequestException(
-        'Invalid GRN UUID',
-      );
+      throw new BadRequestException('Invalid GRN UUID');
     }
-
-    const grnRepository =
-      tenantDataSource.getRepository(Grn);
 
     const grn = await grnRepository.findOne({
       where: { uuid },
@@ -478,66 +425,58 @@ export class GrnService {
   }
 
 
-  // =========================================================
   // UPDATE GRN STATUS
-  // =========================================================
-
   async updateStatus(
     uuid: string,
     status: GrnStatus,
-    tenantDataSource: DataSource,
+    grnRepository: Repository<Grn>,
     userId: number,
   ): Promise<Grn> {
 
-    this.validateTenantDataSource(tenantDataSource);
-
     if (!isUUID(uuid)) {
-      throw new BadRequestException(
-        'Invalid GRN UUID',
-      );
+      throw new BadRequestException('Invalid GRN UUID');
     }
 
     if (!Object.values(GrnStatus).includes(status)) {
-      throw new BadRequestException(
-        'Invalid GRN status',
-      );
+      throw new BadRequestException('Invalid GRN status');
     }
 
-    await tenantDataSource.transaction(async (manager) => {
+    await grnRepository.manager.transaction(
+      async (manager) => {
 
-      const grnRepo = manager.getRepository(Grn);
-      const userRepo = manager.getRepository(User);
+        const grnRepo = manager.getRepository(Grn);
+        const userRepo = manager.getRepository(User);
 
-      const grn = await grnRepo.findOne({
-        where: { uuid },
-        lock: {
-          mode: 'pessimistic_write',
-        },
-      });
+        const grn = await grnRepo.findOne({
+          where: { uuid },
+          lock: {
+            mode: 'pessimistic_write',
+          },
+        });
 
-      if (!grn) {
-        throw new NotFoundException(
-          `GRN with UUID ${uuid} not found`,
-        );
-      }
+        if (!grn) {
+          throw new NotFoundException(
+            `GRN with UUID ${uuid} not found`,
+          );
+        }
 
-      const user = await userRepo.findOne({
-        where: { id: userId },
-      });
+        const user = await userRepo.findOne({
+          where: { id: userId },
+        });
 
-      if (!user) {
-        throw new NotFoundException(
-          `User with ID ${userId} not found`,
-        );
-      }
+        if (!user) {
+          throw new NotFoundException(
+            `User with ID ${userId} not found`,
+          );
+        }
 
-      grn.status = status;
-      grn.updatedBy = user;
+        grn.status = status;
+        grn.updatedBy = user;
 
-      await grnRepo.save(grn);
-    });
+        await grnRepo.save(grn);
+      },
+    );
 
-    // Return updated GRN with its relations.
-    return this.findOne(uuid, tenantDataSource);
+    return this.findOne(uuid, grnRepository);
   }
 }

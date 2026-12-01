@@ -5,14 +5,13 @@ import { TenancyGuard } from './tenancy.guard';
 import { TenantDatabaseController } from './tenant-database.controller';
 
 @Module({
+  controllers: [TenantDatabaseController],
   providers: [
     TenantDatabaseService,
-    TenantDatabaseController,
     TenancyGuard,
   ],
   exports: [
     TenantDatabaseService,
-    TenantDatabaseController,
     TenancyGuard,
   ],
 })

@@ -1,46 +1,31 @@
 import {
   Controller,
-  Get,
   Post,
+  Get,
   Patch,
   Body,
   Param,
-  UseGuards,
   Req,
+  UseGuards,
 } from '@nestjs/common';
 
 import {
-  ApiTags,
-  ApiOperation,
-  ApiResponse,
-  ApiExcludeController,
   ApiBearerAuth,
+  ApiOperation,
+  ApiTags,
 } from '@nestjs/swagger';
 
-import { Request } from 'express';
-import { DataSource } from 'typeorm';
-
-
+import { Grn, GrnStatus } from '../entities/grn/grn.entity';
 import { CreateGrnDto } from '../dto/create-grn.dto';
-import { GrnStatus } from '../entities/grn/grn.entity';
-import { GrnService } from '../service/grn.service';
-import { TenancyGuard } from '../../tenancy/tenancy.guard';
+
 import { JwtAuthGuard } from '../../auth/guard/jwt-auth.guards';
+import { TenancyGuard } from '../../tenancy/tenancy.guard';
+import { GrnService } from '../service/grn.service';
 
-
-
-interface TenantRequest extends Request {
-  tenantDataSource: DataSource;
-  user: {
-    id: number;
-  };
-}
-
-
-@ApiBearerAuth('access-token')
 @ApiTags('GRN')
+@ApiBearerAuth('access-token')
+@Controller('grn')
 @UseGuards(JwtAuthGuard, TenancyGuard)
-@Controller('grns')
 export class GrnController {
 
   constructor(
@@ -48,87 +33,72 @@ export class GrnController {
   ) {}
 
 
-  // =========================================================
   // CREATE GRN
-  // =========================================================
-
   @Post()
-  @ApiOperation({ summary: 'Create a goods received note' })
-  @ApiResponse({
-    status: 201,
-    description: 'GRN created successfully',
-  })
+  @ApiOperation({ summary: 'Create GRN' })
   create(
-    @Body() createGrnDto: CreateGrnDto,
-    @Req() req: TenantRequest,
+    @Body() dto: CreateGrnDto,
+    @Req() req: any,
   ) {
+    const grnRepository =
+      req.tenant.dataSource.getRepository(Grn);
+
     return this.grnService.create(
-      createGrnDto,
-      req.tenantDataSource,
+      dto,
+      grnRepository,
       req.user.id,
     );
   }
 
 
-  // =========================================================
   // FIND ALL GRNs
-  // =========================================================
-
   @Get()
   @ApiOperation({ summary: 'Get all GRNs' })
-  @ApiResponse({
-    status: 200,
-    description: 'GRNs retrieved successfully',
-  })
-  findAll(
-    @Req() req: TenantRequest,
-  ) {
-    return this.grnService.findAll(
-      req.tenantDataSource,
+  findAll(@Req() req: any) {
+
+    const grnRepository =
+      req.tenant.dataSource.getRepository(Grn);
+
+     return this.grnService.findAll(
+      grnRepository,
     );
   }
 
 
-  // =========================================================
   // FIND ONE GRN
-  // =========================================================
-
   @Get(':uuid')
-  @ApiOperation({ summary: 'Get one GRN by UUID' })
-  @ApiResponse({
-    status: 200,
-    description: 'GRN retrieved successfully',
-  })
+  @ApiOperation({ summary: 'Get GRN by UUID' })
   findOne(
     @Param('uuid') uuid: string,
-    @Req() req: TenantRequest,
+    @Req() req: any,
   ) {
+
+    const grnRepository =
+      req.tenant.dataSource.getRepository(Grn);
+
     return this.grnService.findOne(
       uuid,
-      req.tenantDataSource,
+      grnRepository,
     );
   }
 
 
-  // =========================================================
   // UPDATE GRN STATUS
-  // =========================================================
-
   @Patch(':uuid/status')
   @ApiOperation({ summary: 'Update GRN status' })
-  @ApiResponse({
-    status: 200,
-    description: 'GRN status updated successfully',
-  })
   updateStatus(
     @Param('uuid') uuid: string,
     @Body('status') status: GrnStatus,
-    @Req() req: TenantRequest,
+    @Req() req: any,
   ) {
+
+    const grnRepository =
+      req.tenant.dataSource.getRepository(Grn);
+
     return this.grnService.updateStatus(
       uuid,
       status,
-      req.tenantDataSource,
+      grnRepository,
       req.user.id,
     );
   }

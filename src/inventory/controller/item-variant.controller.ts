@@ -15,25 +15,31 @@ import {
   ApiOperation,
   ApiResponse,
   ApiBearerAuth,
-  ApiExcludeController,
 } from '@nestjs/swagger';
 
-import { Request } from 'express';
-import { DataSource } from 'typeorm';
+import type { Request } from 'express';
+import type { DataSource } from 'typeorm';
 
+import { ItemVariant } from '../entities/item-variant.entity';
+import { Item } from '../entities/item.entity';
 
 import { CreateItemVariantDto } from '../dto/item-variant/create-item-variant.dto';
 import { UpdateItemVariantDto } from '../dto/item-variant/update-item.variant.dto';
+
 import { ItemVariantService } from '../service/item-variant.service';
+
 import { JwtAuthGuard } from '../../auth/guard/jwt-auth.guards';
 import { TenancyGuard } from '../../tenancy/tenancy.guard';
 
-
-
+// TENANT REQUEST INTERFACE
 interface TenantRequest extends Request {
-  tenantDataSource: DataSource;
+  tenant: {
+    dataSource: DataSource;
+    organisationId: number;
+    schemaName: string;
+    isSuperAdmin: boolean;
+  };
 }
-
 
 @ApiBearerAuth('access-token')
 @ApiTags('Item Variants')
@@ -52,14 +58,25 @@ export class ItemVariantController {
 
   @Post()
   @ApiOperation({ summary: 'Create item variant' })
-  @ApiResponse({ status: 201, description: 'Item variant created successfully' })
+  @ApiResponse({
+    status: 201,
+    description: 'Item variant created successfully',
+  })
   create(
     @Body() createItemVariantDto: CreateItemVariantDto,
     @Req() req: TenantRequest,
   ) {
+
+    const itemVariantRepository =
+      req.tenant.dataSource.getRepository(ItemVariant);
+
+    const itemRepository =
+      req.tenant.dataSource.getRepository(Item);
+
     return this.itemVariantService.create(
       createItemVariantDto,
-      req.tenantDataSource,
+      itemVariantRepository,
+      itemRepository,
     );
   }
 
@@ -73,8 +90,12 @@ export class ItemVariantController {
   findAll(
     @Req() req: TenantRequest,
   ) {
+
+    const itemVariantRepository =
+      req.tenant.dataSource.getRepository(ItemVariant);
+
     return this.itemVariantService.findAll(
-      req.tenantDataSource,
+      itemVariantRepository,
     );
   }
 
@@ -89,9 +110,17 @@ export class ItemVariantController {
     @Param('itemId', ParseIntPipe) itemId: number,
     @Req() req: TenantRequest,
   ) {
+
+    const itemRepository =
+      req.tenant.dataSource.getRepository(Item);
+
+    const itemVariantRepository =
+      req.tenant.dataSource.getRepository(ItemVariant);
+
     return this.itemVariantService.findByItem(
       itemId,
-      req.tenantDataSource,
+      itemRepository,
+      itemVariantRepository,
     );
   }
 
@@ -106,9 +135,13 @@ export class ItemVariantController {
     @Param('id', ParseIntPipe) id: number,
     @Req() req: TenantRequest,
   ) {
+
+    const itemVariantRepository =
+      req.tenant.dataSource.getRepository(ItemVariant);
+
     return this.itemVariantService.findOne(
       id,
-      req.tenantDataSource,
+      itemVariantRepository,
     );
   }
 
@@ -124,10 +157,18 @@ export class ItemVariantController {
     @Body() updateItemVariantDto: UpdateItemVariantDto,
     @Req() req: TenantRequest,
   ) {
+
+    const itemVariantRepository =
+      req.tenant.dataSource.getRepository(ItemVariant);
+
+    const itemRepository =
+      req.tenant.dataSource.getRepository(Item);
+
     return this.itemVariantService.update(
       id,
       updateItemVariantDto,
-      req.tenantDataSource,
+      itemVariantRepository,
+      itemRepository,
     );
   }
 
